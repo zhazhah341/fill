@@ -48,7 +48,7 @@ jobs:
           $written = 0
           foreach ($entry in $entries) {
             $relativePath = $entry.Groups[1].Value.Trim()
-            if (-not $relativePath.StartsWith('src\\', [System.StringComparison]::OrdinalIgnoreCase)) {
+            if (-not $relativePath.StartsWith('src\', [System.StringComparison]::OrdinalIgnoreCase)) {
               continue
             }
             if ($relativePath -match '(^|\\)(obj|bin)(\\|$)') {
@@ -69,7 +69,7 @@ jobs:
             $written++
           }
 
-          $project = Join-Path $PWD 'src\\LocalHarness.Windows\\LocalHarness.Windows.csproj'
+          $project = Join-Path $PWD 'src\LocalHarness.Windows\LocalHarness.Windows.csproj'
           if (-not (Test-Path -LiteralPath $project)) {
             throw 'The Windows project file was not materialized.'
           }
@@ -79,7 +79,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          msbuild 'src\\LocalHarness.Windows\\LocalHarness.Windows.csproj' /t:Rebuild /m /verbosity:minimal /p:Configuration=Release /p:Platform=AnyCPU
+          msbuild 'src\LocalHarness.Windows\LocalHarness.Windows.csproj' /t:Rebuild /m /verbosity:minimal /p:Configuration=Release /p:Platform=AnyCPU
           if ($LASTEXITCODE -ne 0) {
             throw "MSBuild failed with exit code $LASTEXITCODE"
           }
