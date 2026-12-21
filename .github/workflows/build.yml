@@ -1,0 +1,93 @@
+name: LocalHarness Build
+
+on:
+  push:
+    branches:
+      - "localharness/**"
+    paths:
+      - "LocalHarness_Source.txt"
+      - ".github/workflows/build.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "LocalHarness_Source.txt"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build .NET Framework 4.8 (C# 7.3)
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Materialize source bundle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sourceFile = Join-Path $PWD 'LocalHarness_Source.txt'
+          if (-not (Test-Path -LiteralPath $sourceFile)) {
+            throw 'LocalHarness_Source.txt was not found.'
+          }
+
+          $sourceText = [System.IO.File]::ReadAllText($sourceFile, [System.Text.Encoding]::UTF8)
+          $pattern = '(?ms)^========== A:\\LocalHarness\\(.*?) ==========\r?\n(.*?)(?=^========== A:\\LocalHarness\\|\z)'
+          $entries = [regex]::Matches($sourceText, $pattern)
+          if ($entries.Count -eq 0) {
+            throw 'No LocalHarness source entries were found in the bundle.'
+          }
+
+          $written = 0
+          foreach ($entry in $entries) {
+            $relativePath = $entry.Groups[1].Value.Trim()
+            if (-not $relativePath.StartsWith('src\\', [System.StringComparison]::OrdinalIgnoreCase)) {
+              continue
+            }
+            if ($relativePath -match '(^|\\)(obj|bin)(\\|$)') {
+              continue
+            }
+            if ($relativePath.Contains('..') -or [System.IO.Path]::IsPathRooted($relativePath)) {
+              throw "Unsafe source path in bundle: $relativePath"
+            }
+
+            $destination = Join-Path $PWD $relativePath
+            $destinationDirectory = Split-Path -Parent $destination
+            New-Item -ItemType Directory -Force -Path $destinationDirectory | Out-Null
+            [System.IO.File]::WriteAllText(
+              $destination,
+              $entry.Groups[2].Value,
+              [System.Text.UTF8Encoding]::new($false)
+            )
+            $written++
+          }
+
+          $project = Join-Path $PWD 'src\\LocalHarness.Windows\\LocalHarness.Windows.csproj'
+          if (-not (Test-Path -LiteralPath $project)) {
+            throw 'The Windows project file was not materialized.'
+          }
+          Write-Host "Materialized $written source files."
+
+      - name: Build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          msbuild 'src\\LocalHarness.Windows\\LocalHarness.Windows.csproj' /t:Rebuild /m /verbosity:minimal /p:Configuration=Release /p:Platform=AnyCPU
+          if ($LASTEXITCODE -ne 0) {
+            throw "MSBuild failed with exit code $LASTEXITCODE"
+          }
+
+      - name: Upload build output
+        uses: actions/upload-artifact@v4
+        with:
+          name: LocalHarness-net48-release
+          path: src/LocalHarness.Windows/bin/Release/
+          if-no-files-found: error
+          retention-days: 14
